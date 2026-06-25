@@ -9,7 +9,7 @@ export interface DumpResult {
   blob: Blob;
   filename: string;
   format: string;
-  meta: any;
+  meta: Record<string, unknown>;
 }
 
 const CORE_KEY_HEX = '687A4852416D736F356B496E62617857';
@@ -79,6 +79,10 @@ export function dumpNcm(
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
+  if (bytes.length < 14) {
+    throw new Error('File too small to be a valid NCM file');
+  }
+
   let offset = 0;
 
   // Header "CTENFDAM"
@@ -90,8 +94,10 @@ export function dumpNcm(
   offset += 2;
 
   // key data
+  if (offset + 4 > bytes.length) throw new Error('File truncated: missing key length');
   const keyLength = view.getUint32(offset, true);
   offset += 4;
+  if (offset + keyLength > bytes.length) throw new Error('File truncated: key data extends beyond file');
   const keyDataXored = bytes.slice(offset, offset + keyLength);
   offset += keyLength;
   for (let i = 0; i < keyDataXored.length; i++) keyDataXored[i] ^= 0x64;
@@ -114,23 +120,34 @@ export function dumpNcm(
   }
 
   // meta data
+  if (offset + 4 > bytes.length) throw new Error('File truncated: missing metadata length');
   const metaLength = view.getUint32(offset, true);
   offset += 4;
+  if (offset + metaLength > bytes.length) throw new Error('File truncated: metadata extends beyond file');
   const metaDataXored = bytes.slice(offset, offset + metaLength);
   offset += metaLength;
   for (let i = 0; i < metaDataXored.length; i++) metaDataXored[i] ^= 0x63;
 
-  const metaB64 = textDecoder.decode(metaDataXored.subarray(22));
-  const metaEncrypted = Uint8Array.from(atob(metaB64), (c) => c.charCodeAt(0));
-  const metaPlain = aes128EcbDecrypt(metaEncrypted, META_KEY_HEX);
-  const metaJson = JSON.parse(textDecoder.decode(metaPlain).slice(6));
+  let metaJson: Record<string, unknown>;
+  try {
+    const metaB64 = textDecoder.decode(metaDataXored.subarray(22));
+    const metaEncrypted = Uint8Array.from(atob(metaB64), (c) => c.charCodeAt(0));
+    const metaPlain = aes128EcbDecrypt(metaEncrypted, META_KEY_HEX);
+    metaJson = JSON.parse(textDecoder.decode(metaPlain).slice(6));
+  } catch (err) {
+    throw new Error(
+      `Failed to decode NCM metadata: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
 
   // crc32 + unknown 5 + image
+  if (offset + 13 > bytes.length) throw new Error('File truncated: missing CRC/image header');
   /* const crc32 = */ view.getUint32(offset, true);
   offset += 4;
   offset += 5;
   const imageSize = view.getUint32(offset, true);
   offset += 4;
+  if (offset + imageSize > bytes.length) throw new Error('File truncated: image data extends beyond file');
   // skip image data
   offset += imageSize;
 
@@ -143,7 +160,7 @@ export function dumpNcm(
     audioOut[i] = audioIn[i] ^ keyBox[idx];
   }
 
-  const format = (metaJson.format || 'mp3').toLowerCase();
+  const format = (typeof metaJson.format === 'string' ? metaJson.format : 'mp3').toLowerCase();
   const base = (opts?.sourceFileName || 'output.ncm').replace(/\.ncm$/i, '');
   const filename = `${base}.${format}`;
   const blob = new Blob([audioOut], { type: mimeFromFormat(format) });

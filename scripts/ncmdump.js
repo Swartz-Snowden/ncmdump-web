@@ -10,7 +10,17 @@ export function dump(filePath) {
   const coreKey = Buffer.from('687A4852416D736F356B496E62617857', 'hex');
   const metaKey = Buffer.from('2331346C6A6B5F215C5D2630553C2728', 'hex');
 
-  const data = fs.readFileSync(filePath);
+  let data;
+  try {
+    data = fs.readFileSync(filePath);
+  } catch (err) {
+    throw new Error(`Cannot read file ${filePath}: ${err.message}`);
+  }
+
+  if (data.length < 14) {
+    throw new Error(`File too small to be a valid NCM file: ${filePath}`);
+  }
+
   let offset = 0;
 
   // header
@@ -57,11 +67,16 @@ export function dump(filePath) {
   offset += metaLength;
   for (let i = 0; i < metaDataXored.length; i++) metaDataXored[i] ^= 0x63;
 
-  const metaB64 = metaDataXored.subarray(22).toString('utf8');
-  const metaEncrypted = Buffer.from(metaB64, 'base64');
-  const decipherMeta = crypto.createDecipheriv('aes-128-ecb', metaKey, null);
-  const metaPlain = Buffer.concat([decipherMeta.update(metaEncrypted), decipherMeta.final()]);
-  const metaJson = JSON.parse(metaPlain.toString('utf8').slice(6));
+  let metaJson;
+  try {
+    const metaB64 = metaDataXored.subarray(22).toString('utf8');
+    const metaEncrypted = Buffer.from(metaB64, 'base64');
+    const decipherMeta = crypto.createDecipheriv('aes-128-ecb', metaKey, null);
+    const metaPlain = Buffer.concat([decipherMeta.update(metaEncrypted), decipherMeta.final()]);
+    metaJson = JSON.parse(metaPlain.toString('utf8').slice(6));
+  } catch (err) {
+    throw new Error(`Failed to decode metadata for ${filePath}: ${err.message}`);
+  }
 
   // crc32 + unknown 5 + image
   /* const crc32 = */ data.readUInt32LE(offset);
@@ -112,7 +127,8 @@ function expandPaths(arg) {
   let entries = [];
   try {
     entries = fs.readdirSync(baseDir);
-  } catch {
+  } catch (err) {
+    console.warn(`Warning: cannot read directory ${baseDir}: ${err.message}`);
     return [];
   }
   return entries
