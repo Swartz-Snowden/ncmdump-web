@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url';
 // JS port of scripts/ncmdump.py
 // Decodes NetEase .ncm files into their original audio format
 
+const ALLOWED_FORMATS = new Set(['mp3', 'flac', 'm4a', 'aac', 'wav', 'ogg', 'wma', 'ape']);
+
 export function dump(filePath) {
   const coreKey = Buffer.from('687A4852416D736F356B496E62617857', 'hex');
   const metaKey = Buffer.from('2331346C6A6B5F215C5D2630553C2728', 'hex');
@@ -26,6 +28,7 @@ export function dump(filePath) {
   // key data
   const keyLength = data.readUInt32LE(offset);
   offset += 4;
+  if (keyLength > data.length - offset) throw new Error(`Invalid NCM file: key length exceeds file size for ${filePath}`);
   const keyDataXored = Buffer.from(data.subarray(offset, offset + keyLength));
   offset += keyLength;
   for (let i = 0; i < keyDataXored.length; i++) keyDataXored[i] ^= 0x64;
@@ -53,6 +56,7 @@ export function dump(filePath) {
   // meta data
   const metaLength = data.readUInt32LE(offset);
   offset += 4;
+  if (metaLength > data.length - offset) throw new Error(`Invalid NCM file: meta length exceeds file size for ${filePath}`);
   const metaDataXored = Buffer.from(data.subarray(offset, offset + metaLength));
   offset += metaLength;
   for (let i = 0; i < metaDataXored.length; i++) metaDataXored[i] ^= 0x63;
@@ -61,7 +65,12 @@ export function dump(filePath) {
   const metaEncrypted = Buffer.from(metaB64, 'base64');
   const decipherMeta = crypto.createDecipheriv('aes-128-ecb', metaKey, null);
   const metaPlain = Buffer.concat([decipherMeta.update(metaEncrypted), decipherMeta.final()]);
-  const metaJson = JSON.parse(metaPlain.toString('utf8').slice(6));
+  let metaJson;
+  try {
+    metaJson = JSON.parse(metaPlain.toString('utf8').slice(6));
+  } catch {
+    throw new Error(`Invalid NCM file: failed to parse embedded metadata for ${filePath}`);
+  }
 
   // crc32 + unknown 5 + image
   /* const crc32 = */ data.readUInt32LE(offset);
@@ -69,11 +78,13 @@ export function dump(filePath) {
   offset += 5;
   const imageSize = data.readUInt32LE(offset);
   offset += 4;
+  if (imageSize > data.length - offset) throw new Error(`Invalid NCM file: image size exceeds file size for ${filePath}`);
   // skip image data
   offset += imageSize;
 
   // output file name
-  const format = metaJson.format || 'mp3';
+  const rawFormat = String(metaJson.format || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const format = ALLOWED_FORMATS.has(rawFormat) ? rawFormat : 'mp3';
   const outFileName = path.basename(filePath).replace(/\.ncm$/i, '') + '.' + format;
   const outPath = path.join(path.dirname(filePath), outFileName);
 

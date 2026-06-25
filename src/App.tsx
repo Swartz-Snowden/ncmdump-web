@@ -19,7 +19,7 @@ async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
   a.click();
   URL.revokeObjectURL(url);
 
-  console.log('Decoded format:', format, 'Meta:', meta);
+  if (import.meta.env.DEV) console.log('Decoded format:', format, 'Meta:', meta);
 }
 
 function App() {
@@ -28,10 +28,10 @@ function App() {
   return (
     <>
       <div>
-        <a href="https://vite.dev" target="_blank">
+        <a href="https://vite.dev" target="_blank" rel="noopener noreferrer">
           <img src={viteLogo} className="logo" alt="Vite logo" />
         </a>
-        <a href="https://react.dev" target="_blank">
+        <a href="https://react.dev" target="_blank" rel="noopener noreferrer">
           <img src={reactLogo} className="logo react" alt="React logo" />
         </a>
       </div>
