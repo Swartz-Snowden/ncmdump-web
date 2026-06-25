@@ -17,7 +17,7 @@ const META_KEY_HEX = '2331346C6A6B5F215C5D2630553C2728';
 
 const textDecoder = new TextDecoder('utf-8');
 
-function u8ToWordArray(u8: Uint8Array): CryptoJS.lib.WordArray {
+export function u8ToWordArray(u8: Uint8Array): CryptoJS.lib.WordArray {
   const words: number[] = [];
   let i = 0;
   const len = u8.length;
@@ -29,7 +29,7 @@ function u8ToWordArray(u8: Uint8Array): CryptoJS.lib.WordArray {
   return CryptoJS.lib.WordArray.create(words, len);
 }
 
-function wordArrayToU8(wa: CryptoJS.lib.WordArray): Uint8Array {
+export function wordArrayToU8(wa: CryptoJS.lib.WordArray): Uint8Array {
   const { words, sigBytes } = wa;
   const out = new Uint8Array(sigBytes);
   for (let i = 0; i < sigBytes; i++) {
@@ -38,17 +38,17 @@ function wordArrayToU8(wa: CryptoJS.lib.WordArray): Uint8Array {
   return out;
 }
 
-function aes128EcbDecrypt(data: Uint8Array, keyHex: string): Uint8Array {
+export function aes128EcbDecrypt(data: Uint8Array, keyHex: string): Uint8Array {
   const key = CryptoJS.enc.Hex.parse(keyHex);
   const ciphertext = u8ToWordArray(data);
-  const decrypted = CryptoJS.AES.decrypt({ ciphertext }, key, {
+  const decrypted = CryptoJS.AES.decrypt({ ciphertext } as CryptoJS.lib.CipherParams, key, {
     mode: CryptoJS.mode.ECB,
     padding: CryptoJS.pad.Pkcs7,
   });
   return wordArrayToU8(decrypted);
 }
 
-function mimeFromFormat(format: string): string {
+export function mimeFromFormat(format: string): string {
   switch (format.toLowerCase()) {
     case 'mp3':
       return 'audio/mpeg';
