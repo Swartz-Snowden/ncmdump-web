@@ -12,6 +12,8 @@ export interface DumpResult {
   meta: any;
 }
 
+const ALLOWED_FORMATS = new Set(['mp3', 'flac', 'm4a', 'aac', 'wav', 'ogg', 'wma', 'ape']);
+
 const CORE_KEY_HEX = '687A4852416D736F356B496E62617857';
 const META_KEY_HEX = '2331346C6A6B5F215C5D2630553C2728';
 
@@ -92,6 +94,7 @@ export function dumpNcm(
   // key data
   const keyLength = view.getUint32(offset, true);
   offset += 4;
+  if (keyLength > bytes.length - offset) throw new Error('Invalid NCM file: key length exceeds file size');
   const keyDataXored = bytes.slice(offset, offset + keyLength);
   offset += keyLength;
   for (let i = 0; i < keyDataXored.length; i++) keyDataXored[i] ^= 0x64;
@@ -116,6 +119,7 @@ export function dumpNcm(
   // meta data
   const metaLength = view.getUint32(offset, true);
   offset += 4;
+  if (metaLength > bytes.length - offset) throw new Error('Invalid NCM file: meta length exceeds file size');
   const metaDataXored = bytes.slice(offset, offset + metaLength);
   offset += metaLength;
   for (let i = 0; i < metaDataXored.length; i++) metaDataXored[i] ^= 0x63;
@@ -123,7 +127,12 @@ export function dumpNcm(
   const metaB64 = textDecoder.decode(metaDataXored.subarray(22));
   const metaEncrypted = Uint8Array.from(atob(metaB64), (c) => c.charCodeAt(0));
   const metaPlain = aes128EcbDecrypt(metaEncrypted, META_KEY_HEX);
-  const metaJson = JSON.parse(textDecoder.decode(metaPlain).slice(6));
+  let metaJson: Record<string, unknown>;
+  try {
+    metaJson = JSON.parse(textDecoder.decode(metaPlain).slice(6));
+  } catch {
+    throw new Error('Invalid NCM file: failed to parse embedded metadata');
+  }
 
   // crc32 + unknown 5 + image
   /* const crc32 = */ view.getUint32(offset, true);
@@ -131,6 +140,7 @@ export function dumpNcm(
   offset += 5;
   const imageSize = view.getUint32(offset, true);
   offset += 4;
+  if (imageSize > bytes.length - offset) throw new Error('Invalid NCM file: image size exceeds file size');
   // skip image data
   offset += imageSize;
 
@@ -143,7 +153,8 @@ export function dumpNcm(
     audioOut[i] = audioIn[i] ^ keyBox[idx];
   }
 
-  const format = (metaJson.format || 'mp3').toLowerCase();
+  const rawFormat = String(metaJson.format || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const format = ALLOWED_FORMATS.has(rawFormat) ? rawFormat : 'mp3';
   const base = (opts?.sourceFileName || 'output.ncm').replace(/\.ncm$/i, '');
   const filename = `${base}.${format}`;
   const blob = new Blob([audioOut], { type: mimeFromFormat(format) });
